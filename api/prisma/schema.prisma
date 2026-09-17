@@ -21,11 +21,13 @@ model JobItem {
   checked   Boolean   @default(false)
   dueDate   DateTime?
   priority  Int       @default(3)
+  sortOrder Int       @default(0)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
   @@index([kind])
   @@index([kind, priority])
+  @@index([kind, sortOrder])
 }
 
 model JobNote {
@@ -33,8 +35,10 @@ model JobNote {
   parentId  String
   text      String
   checked   Boolean  @default(false)
+  sortOrder Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([parentId])
+  @@index([parentId, sortOrder])
 }

@@ -169,6 +169,7 @@ body {
   padding: 0.85rem 1rem;
   border: 1px solid var(--yellow);
   background: #000;
+  cursor: grab;
   transition: border-color 0.25s ease, transform 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
 }
 
@@ -181,6 +182,41 @@ body {
   align-items: center;
   gap: 0.7rem;
   min-width: 0;
+}
+
+.job-order {
+  flex: 0 0 1.85rem;
+  width: 1.85rem;
+  color: var(--yellow);
+  cursor: grab;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-align: center;
+  user-select: none;
+}
+
+.job-row .check,
+.job-row .btn,
+.job-row .btn-trash,
+.job-row .priority-btn,
+.job-row .date-input {
+  cursor: pointer;
+}
+
+.job-order:active {
+  cursor: grabbing;
+}
+
+.job-row.is-dragging {
+  cursor: grabbing;
+  opacity: 0.45;
+  transform: none;
+}
+
+.job-row.is-over {
+  border-style: dashed;
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.55);
 }
 
 .job-title {
@@ -416,6 +452,14 @@ body {
   font-weight: 700;
 }
 
+.print-num {
+  display: inline-block;
+  min-width: 1.6rem;
+  margin-right: 0.4rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+}
+
 .print-job-date {
   margin: 0;
   font-size: 0.95rem;
@@ -442,12 +486,25 @@ body {
 }
 
 .print-subs {
-  margin: 0.7rem 0 0 1.1rem;
+  margin: 0.7rem 0 0;
   padding: 0;
+  list-style: none;
 }
 
-.print-subs li {
-  margin: 0.25rem 0;
+.print-sub-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8.5rem 5.5rem;
+  gap: 0.75rem;
+  align-items: start;
+  margin: 0.4rem 0 0;
+}
+
+.print-sub-text {
+  display: block;
+}
+
+.print-sub-date {
+  display: block;
 }
 
 .print-subs-empty {

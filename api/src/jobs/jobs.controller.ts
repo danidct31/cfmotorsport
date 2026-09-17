@@ -23,6 +23,14 @@ export class JobsController {
     return this.jobs.create(kind, body.text);
   }
 
+  @Patch('jobs/:kind/reorder')
+  reorder(
+    @Param('kind') kind: string,
+    @Body() body: { orderedIds?: string[] },
+  ) {
+    return this.jobs.reorder(kind, body.orderedIds);
+  }
+
   @Patch('jobs/item/:id')
   update(
     @Param('id') id: string,
@@ -53,6 +61,14 @@ export class JobsController {
     @Body() body: { text?: string },
   ) {
     return this.jobs.createNote(parentId, body.text);
+  }
+
+  @Patch('notes/:parentId/reorder')
+  reorderNotes(
+    @Param('parentId') parentId: string,
+    @Body() body: { orderedIds?: string[] },
+  ) {
+    return this.jobs.reorderNotes(parentId, body.orderedIds);
   }
 
   @Patch('notes/item/:id')

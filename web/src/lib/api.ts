@@ -8,6 +8,7 @@ export type JobItem = {
   checked: boolean;
   dueDate?: string | null;
   priority?: number;
+  sortOrder?: number;
 };
 
 function getToken() {
@@ -85,6 +86,11 @@ export const api = {
     }),
   deleteJob: (id: string) =>
     request<{ ok: boolean }>(`/jobs/item/${id}`, { method: "DELETE" }),
+  reorderJobs: (kind: string, orderedIds: string[]) =>
+    request<{ ok: boolean }>(`/jobs/${kind}/reorder`, {
+      method: "PATCH",
+      body: JSON.stringify({ orderedIds }),
+    }),
   listNotes: (parentId: string) => request<JobItem[]>(`/notes/${parentId}`),
   createNote: (parentId: string, text: string) =>
     request<JobItem>(`/notes/${parentId}`, {
@@ -98,6 +104,11 @@ export const api = {
     }),
   deleteNote: (id: string) =>
     request<{ ok: boolean }>(`/notes/item/${id}`, { method: "DELETE" }),
+  reorderNotes: (parentId: string, orderedIds: string[]) =>
+    request<{ ok: boolean }>(`/notes/${parentId}/reorder`, {
+      method: "PATCH",
+      body: JSON.stringify({ orderedIds }),
+    }),
   downloadBackup: async () => {
     const snapshot = await request<{
       exportedAt: string;

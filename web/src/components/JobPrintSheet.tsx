@@ -23,25 +23,43 @@ function formatPrintDate(value?: string | null) {
   });
 }
 
+function PrintHours() {
+  return (
+    <div className="print-hours">
+      <span className="print-hours-label">Hours</span>
+      <span className="print-hours-box" />
+    </div>
+  );
+}
+
 export function JobPrintSheet({ jobs }: { jobs: PrintableJob[] }) {
   if (jobs.length === 0) return null;
 
   return (
     <div className="print-sheet">
-      {jobs.map((job) => (
+      {jobs.map((job, jobIndex) => (
         <section key={job.id} className="print-job">
           <div className="print-job-head">
-            <p className="print-job-title">{job.text}</p>
+            <p className="print-job-title">
+              <span className="print-num">{jobIndex + 1}.</span>
+              {job.text}
+            </p>
             <p className="print-job-date">{formatPrintDate(job.dueDate) || "—"}</p>
-            <div className="print-hours">
-              <span className="print-hours-label">Hours</span>
-              <span className="print-hours-box" />
-            </div>
+            <PrintHours />
           </div>
           {job.notes.length > 0 ? (
             <ul className="print-subs">
-              {job.notes.map((note) => (
-                <li key={note.id}>{note.text}</li>
+              {job.notes.map((note, noteIndex) => (
+                <li key={note.id} className="print-sub-row">
+                  <span className="print-sub-text">
+                    <span className="print-num">
+                      {jobIndex + 1}.{noteIndex + 1}
+                    </span>
+                    {note.text}
+                  </span>
+                  <span className="print-sub-date" />
+                  <PrintHours />
+                </li>
               ))}
             </ul>
           ) : (

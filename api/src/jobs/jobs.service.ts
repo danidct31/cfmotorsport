@@ -32,18 +32,36 @@ function parsePriority(value?: number): number | undefined {
   return value;
 }
 
-function sortJobs<T extends { priority: number; dueDate: Date | null; createdAt: Date }>(
-  items: T[],
+function parseOrderedIds(orderedIds?: string[]) {
+  if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
+    throw new BadRequestException('orderedIds is required');
+  }
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const id of orderedIds) {
+    if (typeof id !== 'string' || !id.trim() || seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+  }
+  if (ids.length === 0) {
+    throw new BadRequestException('orderedIds is required');
+  }
+  return ids;
+}
+
+function mergeOrder<T extends { id: string; sortOrder: number }>(
+  records: T[],
+  orderedIds: string[],
 ) {
-  return [...items].sort((a, b) => {
-    if (a.priority !== b.priority) return a.priority - b.priority;
-    if (a.dueDate && b.dueDate) {
-      return a.dueDate.getTime() - b.dueDate.getTime();
-    }
-    if (a.dueDate && !b.dueDate) return -1;
-    if (!a.dueDate && b.dueDate) return 1;
-    return b.createdAt.getTime() - a.createdAt.getTime();
-  });
+  const known = new Set(records.map((r) => r.id));
+  const seen = new Set<string>();
+  const ordered = orderedIds.filter(
+    (id) => known.has(id) && !seen.has(id) && (seen.add(id), true),
+  );
+  for (const record of [...records].sort((a, b) => a.sortOrder - b.sortOrder)) {
+    if (!seen.has(record.id)) ordered.push(record.id);
+  }
+  return ordered;
 }
 
 @Injectable()
@@ -65,10 +83,14 @@ export class JobsService {
   async list(kindParam: string) {
     const kind = this.kindFromPath(kindParam);
     if (!this.prisma.connected) {
-      return sortJobs(memoryStore.items.filter((i) => i.kind === kind));
+      return memoryStore.items
+        .filter((i) => i.kind === kind)
+        .sort((a, b) => a.sortOrder - b.sortOrder);
     }
-    const items = await this.prisma.jobItem.findMany({ where: { kind } });
-    return sortJobs(items);
+    return this.prisma.jobItem.findMany({
+      where: { kind },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    });
   }
 
   async create(kindParam: string, text?: string) {
@@ -77,8 +99,17 @@ export class JobsService {
     if (!this.prisma.connected) {
       return memoryStore.createItem(kind, text.trim());
     }
+    const max = await this.prisma.jobItem.aggregate({
+      where: { kind },
+      _max: { sortOrder: true },
+    });
     return this.prisma.jobItem.create({
-      data: { kind, text: text.trim(), priority: 3 },
+      data: {
+        kind,
+        text: text.trim(),
+        priority: 3,
+        sortOrder: (max._max.sortOrder ?? -1) + 1,
+      },
     });
   }
 
@@ -120,6 +151,29 @@ export class JobsService {
     }
   }
 
+  async reorder(kindParam: string, orderedIds?: string[]) {
+    const kind = this.kindFromPath(kindParam);
+    const ids = parseOrderedIds(orderedIds);
+    if (!this.prisma.connected) {
+      memoryStore.reorderItems(kind, ids);
+      return { ok: true };
+    }
+    const items = await this.prisma.jobItem.findMany({
+      where: { kind },
+      select: { id: true, sortOrder: true },
+    });
+    const ordered = mergeOrder(items, ids);
+    await this.prisma.$transaction(
+      ordered.map((id, sortOrder) =>
+        this.prisma.jobItem.update({
+          where: { id },
+          data: { sortOrder },
+        }),
+      ),
+    );
+    return { ok: true };
+  }
+
   async remove(id: string) {
     if (!this.prisma.connected) {
       const before = memoryStore.items.length;
@@ -143,11 +197,11 @@ export class JobsService {
     if (!this.prisma.connected) {
       return memoryStore.notes
         .filter((n) => n.parentId === parentId)
-        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        .sort((a, b) => a.sortOrder - b.sortOrder);
     }
     return this.prisma.jobNote.findMany({
       where: { parentId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     });
   }
 
@@ -156,8 +210,16 @@ export class JobsService {
     if (!this.prisma.connected) {
       return memoryStore.createNote(parentId, text.trim());
     }
+    const max = await this.prisma.jobNote.aggregate({
+      where: { parentId },
+      _max: { sortOrder: true },
+    });
     return this.prisma.jobNote.create({
-      data: { parentId, text: text.trim() },
+      data: {
+        parentId,
+        text: text.trim(),
+        sortOrder: (max._max.sortOrder ?? -1) + 1,
+      },
     });
   }
 
@@ -189,6 +251,28 @@ export class JobsService {
     }
   }
 
+  async reorderNotes(parentId: string, orderedIds?: string[]) {
+    const ids = parseOrderedIds(orderedIds);
+    if (!this.prisma.connected) {
+      memoryStore.reorderNotes(parentId, ids);
+      return { ok: true };
+    }
+    const notes = await this.prisma.jobNote.findMany({
+      where: { parentId },
+      select: { id: true, sortOrder: true },
+    });
+    const ordered = mergeOrder(notes, ids);
+    await this.prisma.$transaction(
+      ordered.map((id, sortOrder) =>
+        this.prisma.jobNote.update({
+          where: { id },
+          data: { sortOrder },
+        }),
+      ),
+    );
+    return { ok: true };
+  }
+
   async removeNote(id: string) {
     if (!this.prisma.connected) {
       const before = memoryStore.notes.length;
@@ -211,15 +295,17 @@ export class JobsService {
       return {
         exportedAt: new Date().toISOString(),
         source: 'memory' as const,
-        jobs: memoryStore.items,
-        notes: memoryStore.notes,
+        jobs: [...memoryStore.items].sort((a, b) => a.sortOrder - b.sortOrder),
+        notes: [...memoryStore.notes].sort((a, b) => a.sortOrder - b.sortOrder),
       };
     }
     const [jobs, notes] = await Promise.all([
       this.prisma.jobItem.findMany({
-        orderBy: [{ kind: 'asc' }, { createdAt: 'asc' }],
+        orderBy: [{ kind: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
       }),
-      this.prisma.jobNote.findMany({ orderBy: { createdAt: 'asc' } }),
+      this.prisma.jobNote.findMany({
+        orderBy: [{ parentId: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
+      }),
     ]);
     return {
       exportedAt: new Date().toISOString(),

@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { JobCalendar } from "@/components/JobCalendar";
+import { JobDragHandle } from "@/components/JobDragHandle";
 import { PrintJobsControl } from "@/components/JobPrintSheet";
 import { TrashIcon } from "@/components/TrashIcon";
 import { api, type JobItem } from "@/lib/api";
+import { applyVisibleReorder } from "@/lib/reorder";
 
 function dueKey(value?: string | null) {
   if (!value) return "";
@@ -28,6 +30,8 @@ export function JobList({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
   const usePriority = showPlanner || showPriority;
 
   async function refresh() {
@@ -52,27 +56,53 @@ export function JobList({
   }, [items, selectedDate]);
 
   async function patch(id: string, data: Partial<JobItem> & { dueDate?: string | null; priority?: number; checked?: boolean }) {
-    setItems((prev) =>
-      prev
-        .map((x) => (x.id === id ? { ...x, ...data } : x))
-        .sort((a, b) => (a.priority ?? 3) - (b.priority ?? 3)),
-    );
+    setItems((prev) => prev.map((x) => (x.id === id ? { ...x, ...data } : x)));
     const updated = await api.updateJob(id, data);
-    setItems((prev) => {
-      const next = prev.map((x) => (x.id === id ? updated : x));
-      return [...next].sort((a, b) => (a.priority ?? 3) - (b.priority ?? 3));
-    });
+    setItems((prev) => prev.map((x) => (x.id === id ? updated : x)));
   }
 
   async function addItem() {
     if (!text.trim()) return;
     try {
       const created = await api.createJob(kind, text.trim());
-      setItems((prev) => [...prev, created].sort((a, b) => (a.priority ?? 3) - (b.priority ?? 3)));
+      setItems((prev) => [...prev, created]);
       setText("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to add");
     }
+  }
+
+  async function persistOrder(next: JobItem[]) {
+    const previous = items;
+    setItems(next);
+    try {
+      await api.reorderJobs(kind, next.map((item) => item.id));
+    } catch (e) {
+      setItems(previous);
+      setError(e instanceof Error ? e.message : "Failed to reorder");
+    }
+  }
+
+  function onDragStartRow(event: DragEvent<HTMLDivElement>, id: string) {
+    const target = event.target as HTMLElement;
+    if (target.closest("input, button, select, textarea")) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", id);
+    setDragId(id);
+  }
+
+  function onDropRow(event: DragEvent<HTMLDivElement>, toId: string) {
+    event.preventDefault();
+    const fromId = event.dataTransfer.getData("text/plain") || dragId;
+    setDragId(null);
+    setOverId(null);
+    if (!fromId) return;
+    const next = applyVisibleReorder(items, visible, fromId, toId);
+    if (next === items) return;
+    void persistOrder(next);
   }
 
   return (
@@ -113,12 +143,28 @@ export function JobList({
       {loading && <p className="text-mute">Loading…</p>}
 
       <div className="space-y-3">
-        {visible.map((item) => (
+        {visible.map((item, index) => (
           <div
             key={item.id}
-            className={`job-row ${item.checked ? "is-checked" : ""} ${dueKey(item.dueDate) === selectedDate ? "is-due" : ""}`}
+            draggable
+            className={`job-row ${item.checked ? "is-checked" : ""} ${dueKey(item.dueDate) === selectedDate ? "is-due" : ""} ${dragId === item.id ? "is-dragging" : ""} ${overId === item.id && dragId !== item.id ? "is-over" : ""}`}
+            onDragStart={(event) => onDragStartRow(event, item.id)}
+            onDragEnd={() => {
+              setDragId(null);
+              setOverId(null);
+            }}
+            onDragOver={(event) => {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "move";
+              if (overId !== item.id) setOverId(item.id);
+            }}
+            onDragLeave={() => {
+              if (overId === item.id) setOverId(null);
+            }}
+            onDrop={(event) => onDropRow(event, item.id)}
           >
             <div className="job-main">
+              <JobDragHandle index={index} />
               <input
                 type="checkbox"
                 className="check"
@@ -129,6 +175,7 @@ export function JobList({
                 <Link
                   href={`${detailBase}?id=${item.id}&text=${encodeURIComponent(item.text)}`}
                   className="btn btn-primary job-title"
+                  draggable={false}
                 >
                   <span className="line-clamp-2">{item.text}</span>
                 </Link>

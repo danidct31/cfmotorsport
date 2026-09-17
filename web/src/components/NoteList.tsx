@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type DragEvent } from "react";
+import { JobDragHandle } from "@/components/JobDragHandle";
 import { PrintJobsControl } from "@/components/JobPrintSheet";
 import { TrashIcon } from "@/components/TrashIcon";
 import { api, type JobItem } from "@/lib/api";
+import { moveItem } from "@/lib/reorder";
 
 export function NoteList({
   parentId,
@@ -18,6 +20,8 @@ export function NoteList({
   const [items, setItems] = useState<JobItem[]>([]);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
 
   useEffect(() => {
     api
@@ -29,13 +33,46 @@ export function NoteList({
   async function addItem() {
     if (!text.trim()) return;
     const created = await api.createNote(parentId, text.trim());
-    setItems((prev) => [created, ...prev]);
+    setItems((prev) => [...prev, created]);
     setText("");
   }
 
   async function patch(id: string, data: { checked: boolean }) {
     setItems((prev) => prev.map((x) => (x.id === id ? { ...x, ...data } : x)));
     await api.updateNote(id, data);
+  }
+
+  async function persistOrder(next: JobItem[]) {
+    const previous = items;
+    setItems(next);
+    try {
+      await api.reorderNotes(parentId, next.map((item) => item.id));
+    } catch (e) {
+      setItems(previous);
+      setError(e instanceof Error ? e.message : "Failed to reorder");
+    }
+  }
+
+  function onDragStartRow(event: DragEvent<HTMLDivElement>, id: string) {
+    const target = event.target as HTMLElement;
+    if (target.closest("input, button, select, textarea")) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", id);
+    setDragId(id);
+  }
+
+  function onDropRow(event: DragEvent<HTMLDivElement>, toId: string) {
+    event.preventDefault();
+    const fromId = event.dataTransfer.getData("text/plain") || dragId;
+    setDragId(null);
+    setOverId(null);
+    if (!fromId) return;
+    const next = moveItem(items, fromId, toId);
+    if (next === items) return;
+    void persistOrder(next);
   }
 
   return (
@@ -78,9 +115,28 @@ export function NoteList({
       {error && <p className="text-sm text-red-300">{error}</p>}
 
       <div className="space-y-3">
-        {items.map((item) => (
-          <div key={item.id} className={`job-row ${item.checked ? "is-checked" : ""}`}>
+        {items.map((item, index) => (
+          <div
+            key={item.id}
+            draggable
+            className={`job-row ${item.checked ? "is-checked" : ""} ${dragId === item.id ? "is-dragging" : ""} ${overId === item.id && dragId !== item.id ? "is-over" : ""}`}
+            onDragStart={(event) => onDragStartRow(event, item.id)}
+            onDragEnd={() => {
+              setDragId(null);
+              setOverId(null);
+            }}
+            onDragOver={(event) => {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "move";
+              if (overId !== item.id) setOverId(item.id);
+            }}
+            onDragLeave={() => {
+              if (overId === item.id) setOverId(null);
+            }}
+            onDrop={(event) => onDropRow(event, item.id)}
+          >
             <div className="job-main">
+              <JobDragHandle index={index} />
               <input
                 type="checkbox"
                 className="check"
