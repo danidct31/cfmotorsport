@@ -2,16 +2,9 @@
 
 import { useState } from "react";
 import type { JobItem } from "@/lib/api";
+import { dateKey, todayKey } from "@/lib/dates";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-function toKey(value: Date | string) {
-  const date = typeof value === "string" ? new Date(value) : value;
-  const year = date.getUTCFullYear();
-  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(date.getUTCDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
 
 function monthLabel(year: number, month: number) {
   return new Date(Date.UTC(year, month, 1)).toLocaleString("en-GB", {
@@ -27,10 +20,10 @@ export function JobCalendar({
   onSelectDate,
 }: {
   items: JobItem[];
-  selectedDate: string | null;
-  onSelectDate: (date: string | null) => void;
+  selectedDate: string;
+  onSelectDate: (date: string) => void;
 }) {
-  const today = toKey(new Date());
+  const today = todayKey();
   const initial = selectedDate
     ? new Date(`${selectedDate}T12:00:00Z`)
     : new Date();
@@ -48,7 +41,7 @@ export function JobCalendar({
   const jobsByDay = new Map<string, JobItem[]>();
   for (const item of items) {
     if (!item.dueDate) continue;
-    const key = toKey(item.dueDate);
+    const key = dateKey(item.dueDate);
     const list = jobsByDay.get(key) ?? [];
     list.push(item);
     jobsByDay.set(key, list);
@@ -61,7 +54,7 @@ export function JobCalendar({
     cells.push({ day, key });
   }
 
-  const selectedJobs = selectedDate ? (jobsByDay.get(selectedDate) ?? []) : [];
+  const selectedJobs = jobsByDay.get(selectedDate) ?? [];
 
   return (
     <section className="panel calendar">
@@ -118,7 +111,7 @@ export function JobCalendar({
               key={cell.key}
               type="button"
               className={`calendar-day ${isToday ? "is-today" : ""} ${isSelected ? "is-selected" : ""} ${jobs.length ? `has-jobs prio-${topPriority}` : ""}`}
-              onClick={() => onSelectDate(isSelected ? null : cell.key)}
+              onClick={() => onSelectDate(cell.key)}
             >
               <span className="calendar-day-num">{cell.day}</span>
               {jobs.length > 0 && (
@@ -137,11 +130,9 @@ export function JobCalendar({
       </div>
 
       <p className="calendar-hint">
-        {selectedDate
-          ? selectedJobs.length
-            ? `${selectedJobs.length} job${selectedJobs.length === 1 ? "" : "s"} on ${selectedDate}`
-            : `No jobs on ${selectedDate} — set a date next to a job`
-          : "Click a day to see jobs due then. Set a date next to each job."}
+        {selectedJobs.length
+          ? `${selectedJobs.length} job${selectedJobs.length === 1 ? "" : "s"} on ${selectedDate}`
+          : `No jobs on ${selectedDate}`}
       </p>
     </section>
   );

@@ -66,10 +66,10 @@ export const api = {
     }
   },
   listJobs: (kind: string) => request<JobItem[]>(`/jobs/${kind}`),
-  createJob: (kind: string, text: string) =>
+  createJob: (kind: string, text: string, dueDate?: string) =>
     request<JobItem>(`/jobs/${kind}`, {
       method: "POST",
-      body: JSON.stringify({ text }),
+      body: JSON.stringify(dueDate ? { text, dueDate } : { text }),
     }),
   updateJob: (
     id: string,

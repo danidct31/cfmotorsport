@@ -93,11 +93,12 @@ export class JobsService {
     });
   }
 
-  async create(kindParam: string, text?: string) {
+  async create(kindParam: string, text?: string, dueDateRaw?: string | null) {
     if (!text?.trim()) throw new BadRequestException('text is required');
+    const dueDate = parseDueDate(dueDateRaw);
     const kind = this.kindFromPath(kindParam);
     if (!this.prisma.connected) {
-      return memoryStore.createItem(kind, text.trim());
+      return memoryStore.createItem(kind, text.trim(), dueDate ?? null);
     }
     const max = await this.prisma.jobItem.aggregate({
       where: { kind },
@@ -109,6 +110,7 @@ export class JobsService {
         text: text.trim(),
         priority: 3,
         sortOrder: (max._max.sortOrder ?? -1) + 1,
+        ...(dueDate ? { dueDate } : {}),
       },
     });
   }

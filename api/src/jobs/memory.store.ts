@@ -31,14 +31,14 @@ export class MemoryStore {
   items: MemItem[] = [];
   notes: MemNote[] = [];
 
-  createItem(kind: ListKind, text: string): MemItem {
+  createItem(kind: ListKind, text: string, dueDate: Date | null = null): MemItem {
     const now = new Date();
     const item: MemItem = {
       id: randomUUID(),
       kind,
       text,
       checked: false,
-      dueDate: null,
+      dueDate,
       priority: 3,
       sortOrder: nextOrder(
         this.items.filter((i) => i.kind === kind).map((i) => i.sortOrder),

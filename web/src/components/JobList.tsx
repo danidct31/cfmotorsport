@@ -1,18 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { JobCalendar } from "@/components/JobCalendar";
 import { JobDragHandle } from "@/components/JobDragHandle";
 import { PrintJobsControl } from "@/components/JobPrintSheet";
 import { TrashIcon } from "@/components/TrashIcon";
 import { api, type JobItem } from "@/lib/api";
+import { dateKey, todayKey } from "@/lib/dates";
 import { applyVisibleReorder } from "@/lib/reorder";
-
-function dueKey(value?: string | null) {
-  if (!value) return "";
-  return value.slice(0, 10);
-}
 
 export function JobList({
   kind,
@@ -29,31 +25,62 @@ export function JobList({
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [selectedDate, setSelectedDate] = useState(todayKey);
+  const selectedDateRef = useRef(selectedDate);
+  selectedDateRef.current = selectedDate;
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
   const usePriority = showPlanner || showPriority;
 
-  async function refresh() {
-    setLoading(true);
-    try {
-      setItems(await api.listJobs(kind));
-      setError("");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load");
-    } finally {
-      setLoading(false);
-    }
-  }
-
   useEffect(() => {
-    void refresh();
-  }, [kind]);
+    let cancelled = false;
+
+    async function load() {
+      setLoading(true);
+      try {
+        const loaded = await api.listJobs(kind);
+        if (cancelled) return;
+        if (!showPlanner) {
+          setItems(loaded);
+          setError("");
+          return;
+        }
+
+        const day = selectedDateRef.current;
+        const undated = loaded.filter((item) => !dateKey(item.dueDate));
+        setItems(
+          loaded.map((item) =>
+            dateKey(item.dueDate) ? item : { ...item, dueDate: day },
+          ),
+        );
+        setError("");
+        if (undated.length === 0) return;
+
+        const saved = await Promise.all(
+          undated.map((item) => api.updateJob(item.id, { dueDate: day })),
+        );
+        if (cancelled) return;
+        const byId = new Map(saved.map((item) => [item.id, item]));
+        setItems((prev) => prev.map((item) => byId.get(item.id) ?? item));
+      } catch (e) {
+        if (!cancelled) {
+          setError(e instanceof Error ? e.message : "Failed to load");
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [kind, showPlanner]);
 
   const visible = useMemo(() => {
-    if (!selectedDate) return items;
-    return items.filter((item) => dueKey(item.dueDate) === selectedDate);
-  }, [items, selectedDate]);
+    if (!showPlanner) return items;
+    return items.filter((item) => dateKey(item.dueDate) === selectedDate);
+  }, [items, selectedDate, showPlanner]);
 
   async function patch(id: string, data: Partial<JobItem> & { dueDate?: string | null; priority?: number; checked?: boolean }) {
     setItems((prev) => prev.map((x) => (x.id === id ? { ...x, ...data } : x)));
@@ -64,7 +91,11 @@ export function JobList({
   async function addItem() {
     if (!text.trim()) return;
     try {
-      const created = await api.createJob(kind, text.trim());
+      const created = await api.createJob(
+        kind,
+        text.trim(),
+        showPlanner ? selectedDate : undefined,
+      );
       setItems((prev) => [...prev, created]);
       setText("");
     } catch (e) {
@@ -129,16 +160,6 @@ export function JobList({
         </button>
       </div>
 
-      {selectedDate && showPlanner && (
-        <button
-          type="button"
-          className="btn btn-ghost"
-          onClick={() => setSelectedDate(null)}
-        >
-          <span>Show all jobs</span>
-        </button>
-      )}
-
       {error && <p className="text-sm text-red-300">{error}</p>}
       {loading && <p className="text-mute">Loading…</p>}
 
@@ -147,7 +168,7 @@ export function JobList({
           <div
             key={item.id}
             draggable
-            className={`job-row ${item.checked ? "is-checked" : ""} ${dueKey(item.dueDate) === selectedDate ? "is-due" : ""} ${dragId === item.id ? "is-dragging" : ""} ${overId === item.id && dragId !== item.id ? "is-over" : ""}`}
+            className={`job-row ${item.checked ? "is-checked" : ""} ${dateKey(item.dueDate) === selectedDate ? "is-due" : ""} ${dragId === item.id ? "is-dragging" : ""} ${overId === item.id && dragId !== item.id ? "is-over" : ""}`}
             onDragStart={(event) => onDragStartRow(event, item.id)}
             onDragEnd={() => {
               setDragId(null);
@@ -190,7 +211,7 @@ export function JobList({
               <input
                 type="date"
                 className="date-input job-date"
-                value={dueKey(item.dueDate)}
+                value={dateKey(item.dueDate)}
                 onChange={(e) =>
                   void patch(item.id, {
                     dueDate: e.target.value || null,
@@ -232,9 +253,7 @@ export function JobList({
         ))}
         {!loading && visible.length === 0 && (
           <p className="text-mute">
-            {selectedDate
-              ? "No jobs on this date."
-              : "No jobs yet — add the first one."}
+            {showPlanner ? "No jobs on this date." : "No jobs yet — add the first one."}
           </p>
         )}
       </div>

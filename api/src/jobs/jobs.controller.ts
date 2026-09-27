@@ -19,8 +19,11 @@ export class JobsController {
   }
 
   @Post('jobs/:kind')
-  create(@Param('kind') kind: string, @Body() body: { text?: string }) {
-    return this.jobs.create(kind, body.text);
+  create(
+    @Param('kind') kind: string,
+    @Body() body: { text?: string; dueDate?: string | null },
+  ) {
+    return this.jobs.create(kind, body.text, body.dueDate);
   }
 
   @Patch('jobs/:kind/reorder')
