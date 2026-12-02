@@ -30,6 +30,7 @@ export function JobList({
   selectedDateRef.current = selectedDate;
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
+  const [dragList, setDragList] = useState<"day" | "all" | null>(null);
   const usePriority = showPlanner || showPriority;
 
   useEffect(() => {
@@ -82,6 +83,15 @@ export function JobList({
     return items.filter((item) => dateKey(item.dueDate) === selectedDate);
   }, [items, selectedDate, showPlanner]);
 
+  const allJobs = useMemo(() => {
+    const rank = new Map(items.map((item, index) => [item.id, index]));
+    return [...items].sort((a, b) => {
+      const byDate = dateKey(b.dueDate).localeCompare(dateKey(a.dueDate));
+      if (byDate !== 0) return byDate;
+      return (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0);
+    });
+  }, [items]);
+
   async function patch(id: string, data: Partial<JobItem> & { dueDate?: string | null; priority?: number; checked?: boolean }) {
     setItems((prev) => prev.map((x) => (x.id === id ? { ...x, ...data } : x)));
     const updated = await api.updateJob(id, data);
@@ -114,7 +124,11 @@ export function JobList({
     }
   }
 
-  function onDragStartRow(event: DragEvent<HTMLDivElement>, id: string) {
+  function onDragStartRow(
+    event: DragEvent<HTMLDivElement>,
+    id: string,
+    list: "day" | "all",
+  ) {
     const target = event.target as HTMLElement;
     if (target.closest("input, button, select, textarea")) {
       event.preventDefault();
@@ -123,15 +137,39 @@ export function JobList({
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", id);
     setDragId(id);
+    setDragList(list);
+  }
+
+  function clearDrag() {
+    setDragId(null);
+    setOverId(null);
+    setDragList(null);
   }
 
   function onDropRow(event: DragEvent<HTMLDivElement>, toId: string) {
     event.preventDefault();
     const fromId = event.dataTransfer.getData("text/plain") || dragId;
-    setDragId(null);
-    setOverId(null);
-    if (!fromId) return;
+    const fromList = dragList;
+    clearDrag();
+    if (!fromId || fromList !== "day") return;
     const next = applyVisibleReorder(items, visible, fromId, toId);
+    if (next === items) return;
+    void persistOrder(next);
+  }
+
+  function onDropAll(event: DragEvent<HTMLDivElement>, toId: string) {
+    event.preventDefault();
+    const fromId = event.dataTransfer.getData("text/plain") || dragId;
+    const fromList = dragList;
+    clearDrag();
+    if (!fromId || fromList !== "all") return;
+    const from = items.find((item) => item.id === fromId);
+    const to = items.find((item) => item.id === toId);
+    if (!from || !to || dateKey(from.dueDate) !== dateKey(to.dueDate)) return;
+    const dayItems = items.filter(
+      (item) => dateKey(item.dueDate) === dateKey(from.dueDate),
+    );
+    const next = applyVisibleReorder(items, dayItems, fromId, toId);
     if (next === items) return;
     void persistOrder(next);
   }
@@ -168,19 +206,17 @@ export function JobList({
           <div
             key={item.id}
             draggable
-            className={`job-row ${item.checked ? "is-checked" : ""} ${dateKey(item.dueDate) === selectedDate ? "is-due" : ""} ${dragId === item.id ? "is-dragging" : ""} ${overId === item.id && dragId !== item.id ? "is-over" : ""}`}
-            onDragStart={(event) => onDragStartRow(event, item.id)}
-            onDragEnd={() => {
-              setDragId(null);
-              setOverId(null);
-            }}
+            className={`job-row ${item.checked ? "is-checked" : ""} ${dateKey(item.dueDate) === selectedDate ? "is-due" : ""} ${dragList === "day" && dragId === item.id ? "is-dragging" : ""} ${dragList === "day" && overId === item.id && dragId !== item.id ? "is-over" : ""}`}
+            onDragStart={(event) => onDragStartRow(event, item.id, "day")}
+            onDragEnd={clearDrag}
             onDragOver={(event) => {
+              if (dragList !== "day") return;
               event.preventDefault();
               event.dataTransfer.dropEffect = "move";
               if (overId !== item.id) setOverId(item.id);
             }}
             onDragLeave={() => {
-              if (overId === item.id) setOverId(null);
+              if (dragList === "day" && overId === item.id) setOverId(null);
             }}
             onDrop={(event) => onDropRow(event, item.id)}
           >
@@ -259,6 +295,93 @@ export function JobList({
       </div>
       </div>
       <PrintJobsControl jobs={visible} fetchNotes />
+      {showPlanner && (
+        <div className="no-print space-y-3">
+          {allJobs.map((item, index) => (
+            <div
+              key={`all-${item.id}`}
+              draggable
+              className={`job-row ${item.checked ? "is-checked" : ""} ${dateKey(item.dueDate) === selectedDate ? "is-due" : ""} ${dragList === "all" && dragId === item.id ? "is-dragging" : ""} ${dragList === "all" && overId === item.id && dragId !== item.id ? "is-over" : ""}`}
+              onDragStart={(event) => onDragStartRow(event, item.id, "all")}
+              onDragEnd={clearDrag}
+              onDragOver={(event) => {
+                if (dragList !== "all") return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
+                if (overId !== item.id) setOverId(item.id);
+              }}
+              onDragLeave={() => {
+                if (dragList === "all" && overId === item.id) setOverId(null);
+              }}
+              onDrop={(event) => onDropAll(event, item.id)}
+            >
+              <div className="job-main">
+                <JobDragHandle index={index} />
+                <input
+                  type="checkbox"
+                  className="check"
+                  checked={item.checked}
+                  onChange={(e) => void patch(item.id, { checked: e.target.checked })}
+                />
+                {detailBase ? (
+                  <Link
+                    href={`${detailBase}?id=${item.id}&text=${encodeURIComponent(item.text)}`}
+                    className="btn btn-primary job-title"
+                    draggable={false}
+                  >
+                    <span className="line-clamp-2">{item.text}</span>
+                  </Link>
+                ) : (
+                  <span className="btn btn-primary job-title">
+                    <span className="line-clamp-2">{item.text}</span>
+                  </span>
+                )}
+              </div>
+
+              <input
+                type="date"
+                className="date-input job-date"
+                value={dateKey(item.dueDate)}
+                onChange={(e) =>
+                  void patch(item.id, {
+                    dueDate: e.target.value || null,
+                  })
+                }
+                aria-label={`Date for ${item.text}`}
+              />
+
+              <div className="job-actions">
+                {usePriority && (
+                  <div className="priority-group" role="group" aria-label="Priority">
+                    {[1, 2, 3].map((level) => (
+                      <button
+                        key={level}
+                        type="button"
+                        className={`priority-btn prio-${level} ${(item.priority ?? 3) === level ? "is-active" : ""}`}
+                        onClick={() => void patch(item.id, { priority: level })}
+                      >
+                        {level}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className="btn-trash"
+                  aria-label={`Delete ${item.text}`}
+                  onClick={async () => {
+                    await api.deleteJob(item.id);
+                    setItems((prev) => prev.filter((x) => x.id !== item.id));
+                  }}
+                >
+                  <TrashIcon />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
